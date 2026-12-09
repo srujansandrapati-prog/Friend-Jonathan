@@ -296,15 +296,22 @@
     }, 1000);
   }
 
-  async function stopAllAlarmAudio() {
-    // 1) Silence Android native foreground alarm service
+  async function stopNativeAlarmService() {
     if (window.JonathanModules?.alarms?.stopNativeRinging) {
       await window.JonathanModules.alarms.stopNativeRinging();
     } else if (window.Capacitor?.Plugins?.JonathanAlarm?.stopRinging) {
       try { await window.Capacitor.Plugins.JonathanAlarm.stopRinging(); } catch (_) {}
     }
+  }
 
+  async function stopAllAlarmAudio() {
+    // 1) Silence Android native foreground alarm service
+    await stopNativeAlarmService();
     // 2) Silence web fallback chime & custom song
+    stopWebFallbackAudio();
+  }
+
+  function stopWebFallbackAudio() {
     if (webChimeInterval) {
       clearInterval(webChimeInterval);
       webChimeInterval = null;
@@ -390,7 +397,9 @@
   async function launchAlarmChallenge(config, ctx) {
     injectStyles();
     clearOverlayClock();
-    await stopAllAlarmAudio();
+    // IMPORTANT: when the native Android service is already ringing, do NOT stop it here
+    stopWebFallbackAudio();
+    if (!config?.isNativeRinging) await stopNativeAlarmService();
     if (activeOverlayEl) {
       activeOverlayEl.remove();
       activeOverlayEl = null;
@@ -413,7 +422,6 @@
     let mathIdx = 0;
     const shakeTarget = difficulty === 'easy' ? 12 : difficulty === 'hard' ? 28 : 18;
     let shakeCount = 0;
-    let dismissArmed = false;
 
     const overlay = document.createElement('div');
     overlay.id = 'jonathan-alarm-overlay';
@@ -511,9 +519,11 @@
       overlay.innerHTML = `
         <div class="alarm-top-bar">
           <span class="alarm-live-badge">🔔 ${isTest ? 'TEST RING' : 'RINGING NOW'}</span>
-          <button type="button" id="btn-alarm-dismiss-x" class="alarm-close-x ${dismissArmed ? 'armed' : ''}">
-            ${isTest ? '✕ Close' : dismissArmed ? 'Tap Again to Stop' : '✕ Stop'}
-          </button>
+          ${
+            isTest
+              ? '<button type="button" id="btn-alarm-dismiss-x" class="alarm-close-x">✕ Close Test</button>'
+              : '<span class="alarm-close-x" style="cursor:default;opacity:0.9;">🔒 Solve to Stop</span>'
+          }
         </div>
 
         <div class="alarm-clock-big" data-alarm-live-clock>${esc(getNowClockStr())}</div>
@@ -521,19 +531,18 @@
 
         <div class="alarm-card-glass">${bodyHtml}</div>
 
-        <div class="alarm-snooze-row">
+        ${
+          isTest
+            ? `<div class="alarm-snooze-row">
           <button type="button" id="btn-alarm-snooze-5" class="alarm-snooze-btn">😴 Snooze 5 min</button>
           <button type="button" id="btn-alarm-snooze-10" class="alarm-snooze-btn">😴 Snooze 10 min</button>
-        </div>
+        </div>`
+            : ''
+        }
       `;
 
       overlay.querySelector('#btn-alarm-dismiss-x')?.addEventListener('click', () => {
-        if (isTest || dismissArmed) {
-          closeOverlay();
-          return;
-        }
-        dismissArmed = true;
-        renderChallenge();
+        if (isTest) closeOverlay();
       });
 
       overlay.querySelector('#btn-alarm-snooze-5')?.addEventListener('click', async () => {
@@ -621,7 +630,8 @@
   async function launchSlotReminderOverlay(config, ctx) {
     injectStyles();
     clearOverlayClock();
-    await stopAllAlarmAudio();
+    stopWebFallbackAudio();
+    if (!config?.isNativeRinging) await stopNativeAlarmService();
     if (activeOverlayEl) {
       activeOverlayEl.remove();
       activeOverlayEl = null;
