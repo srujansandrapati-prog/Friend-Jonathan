@@ -5,12 +5,12 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'www/**'
-      - 'native-android/**'
-      - 'scripts/**'
+      - 'index.html'
+      - '*.js'
+      - '*.mjs'
       - 'package.json'
       - 'capacitor.config.json'
-      - '.github/workflows/build-apk.yml'
+      - '.github/workflows/build-android.yml'
 
 jobs:
   build-android:
@@ -40,11 +40,20 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Check alarms.js is present
+        run: test -f alarms.js
+
+      - name: Run brain tests
+        run: npm test
+
+      - name: Prepare web files (copies app into www/)
+        run: npm run prepare-web
+
       - name: Generate Android project & inject Jonathan native plugin
         run: |
           npx cap add android
-          node scripts/inject-android.mjs
           npx cap sync android
+          node setup-native-alarm.js
 
       - name: Build Debug APK
         working-directory: android
